@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>カメコ焦点距離・画角シミュレーター</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-alt: #1f242e;
+      --border: #2c3340;
+      --text: #e6eaf2;
+      --muted: #98a2b3;
+      --accent: #4f8cff;
+      --accent-soft: rgba(79, 140, 255, 0.16);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      gap: 16px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .header h1 { margin: 0; font-size: 1.25rem; }
+    .header .sub { color: var(--muted); font-size: 0.85rem; }
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+    }
+    @media (max-width: 900px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .controls { display: grid; gap: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .label { font-size: 0.82rem; color: var(--muted); min-width: 90px; }
+    button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    input[type="number"], input[type="range"] {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 0.88rem;
+    }
+    input[type="number"] { width: 84px; }
+    input[type="range"] { flex: 1; min-width: 120px; padding: 0; }
+    canvas {
+      width: 100%;
+      background: #0a0c10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: block;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+    }
+    .metric {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric .k { font-size: 0.74rem; color: var(--muted); }
+    .metric .v { font-size: 1rem; font-weight: 700; margin-top: 2px; }
+    .metric .s { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .bad { color: var(--bad); }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 3px solid var(--accent);
+      padding: 6px 10px;
+      border-radius: 4px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; text-align: center; }
+    th, td { border: 1px solid var(--border); padding: 6px 4px; }
+    th { background: var(--panel-alt); color: var(--muted); font-weight: 600; }
+    td.clickable { cursor: pointer; }
+    td.clickable:hover { background: var(--accent-soft); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>カメコ焦点距離・画角シミュレーター</h1>
+      <div class="sub">α7R VI（約66.8MP）基準のバストアップ・トリミング画素数計算 &amp; 座席表距離計測</div>
+    </div>
+
+    <div class="grid-main">
+      <section class="card">
+        <h2>
+          <span>1. 画角・人物サイズシミュレーション</span>
+          <span id="frameLabel" style="font-size:0.8rem;color:var(--muted);"></span>
+        </h2>
+
+        <canvas id="simCanvas" width="720" height="480"></canvas>
+
+        <div class="controls">
+          <div class="row">
+            <span class="label">焦点距離</span>
+            <div id="focalBtns" class="row" style="gap:6px;"></div>
+          </div>
+          <div class="row">
+            <span class="label">カスタム(mm)</span>
+            <input type="range" id="focalRange" min="16" max="1200" step="1" value="150" />
+            <input type="number" id="focalInput" min="16" max="1200" step="1" value="150" />
+          </div>
+          <div class="row">
+            <span class="label">撮影距離(m)</span>
+            <input type="range" id="distRange" min="1" max="80" step="0.5" value="15" />
+            <input type="number" id="distInput" min="1" max="150" step="0.1" value="15" />
+          </div>
+          <div class="row">
+            <span class="label">センサー / 向き</span>
+            <button id="sensorFF" class="active">フルサイズ</button>
+            <button id="sensorAPSC">APS-C (1.5×)</button>
+            <button id="oriH" class="active">横 3:2</button>
+            <button id="oriV">縦 2:3</button>
+          </div>
+          <div class="row">
+            <span class="label">身長目安(cm)</span>
+            <input type="number" id="heightInput" min="120" max="220" step="1" value="160" />
+            <span class="label" style="min-width:auto;margin-left:8px;">カメラ画素(MP)</span>
+            <input type="number" id="mpInput" min="10" max="150" step="0.1" value="66.8" />
+          </div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="k">35mm換算焦点距離</div>
+            <div class="v" id="mEqFocal">-</div>
+            <div class="s" id="mFov">-</div>
+          </div>
+          <div class="metric">
+            <div class="k">画面内の縦幅 / 横幅</div>
+            <div class="v" id="mArea">-</div>
+            <div class="s" id="mHeightPct">-</div>
+          </div>
+          <div class="metric">
+            <div class="k">構図の目安</div>
+            <div class="v" id="mShot">-</div>
+            <div class="s">基準: 身長160cm</div>
+          </div>
+          <div class="metric">
+            <div class="k">バストアップ時トリミング</div>
+            <div class="v" id="mCropMP">-</div>
+            <div class="s" id="mCropDetail">-</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>2. 座席表・会場写真から距離計測</span>
+          <button id="resetMapBtn">リセット</button>
+        </h2>
+
+        <div class="row">
+          <input type="file" id="mapFile" accept="image/*" style="max-width:100%;font-size:0.82rem;" />
+        </div>
+        <div class="row">
+          <span class="label">基準の長さ(m)</span>
+          <input type="number" id="refMeters" min="0.5" max="200" step="0.5" value="10" />
+          <span style="font-size:0.78rem;color:var(--muted);">例: ステージ横幅など</span>
+        </div>
+
+        <div class="hint" id="mapHint">
+          座席表画像を読み込むと、①基準長（2点）→②自席〜ステージ（2点）の順でタップ/クリックして距離(m)を算出し、左のシミュレーターに自動反映します。
+        </div>
+
+        <canvas id="mapCanvas" width="520" height="400"></canvas>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="k">現在の計測状態</div>
+            <div class="v" id="mapStep" style="font-size:0.9rem;">画像未選択</div>
+          </div>
+          <div class="metric">
+            <div class="k">算出された撮影距離</div>
+            <div class="v" id="mapDist">-</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>3. 焦点距離 × 距離 早見表（クリックで反映）</h2>
+      <div class="sub" style="font-size:0.8rem;color:var(--muted);">
+        セル上段：画面縦幅に対する人物の割合(%) / 下段：バストアップ(身長の38%)トリミング時の推定画素数(MP)
+      </div>
+      <div class="table-wrap">
+        <table id="quickTable"></table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PRESET_FOCALS = [24, 70, 100, 150, 200, 300, 400, 600, 1000];
+    const QUICK_DISTS = [5, 8, 10, 15, 20, 25, 30, 40, 50];
+    const BUST_RATIO = 0.38;
+
+    const state = {
+      focal: 150,
+      dist: 15,
+      sensor: 'FF',
+      ori: 'H',
+      heightCm: 160,
+      baseMP: 66.8
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function buildFocalBtns() {
+      const box = el('focalBtns');
+      box.innerHTML = '';
+      PRESET_FOCALS.forEach(f => {
+        const b = document.createElement('button');
+        b.textContent = `${f}mm`;
+        if (state.focal === f) b.classList.add('active');
+        b.onclick = () => {
+          state.focal = f;
+          el('focalRange').value = f;
+          el('focalInput').value = f;
+          updateAll();
+        };
+        box.appendChild(b);
+      });
+    }
+
+    function calcMetrics(focal, dist, sensor, ori, heightCm, baseMP) {
+      const crop = sensor === 'APSC' ? 1.5 : 1.0;
+      const eqFocal = focal * crop;
+      const sensorW = ori === 'H' ? 36 : 24;
+      const sensorH = ori === 'H' ? 24 : 36;
+
+      const frameW = dist * (sensorW / eqFocal);
+      const frameH = dist * (sensorH / eqFocal);
+
+      const fovH = 2 * Math.atan(sensorW / (2 * eqFocal)) * (180 / Math.PI);
+      const fovV = 2 * Math.atan(sensorH / (2 * eqFocal)) * (180 / Math.PI);
+
+      const personH = heightCm / 100;
+      const heightPct = (personH / frameH) * 100;
+
+      const activeMP = sensor === 'APSC' ? baseMP / (1.5 * 1.5) : baseMP;
+      const bustH = personH * BUST_RATIO;
+      const trimRatioLinear = bustH / frameH;
+
+      let cropMP = activeMP;
+      const aspect = sensorW / sensorH;
+      const fullH_px = Math.sqrt((activeMP * 1e6) / aspect);
+      const fullW_px = fullH_px * aspect;
+      let cropPxW = Math.round(fullW_px);
+      let cropPxH = Math.round(fullH_px);
+      let needTrim = false;
+
+      if (trimRatioLinear < 1) {
+        needTrim = true;
+        cropMP = activeMP * (trimRatioLinear * trimRatioLinear);
+        cropPxW = Math.round(fullW_px * trimRatioLinear);
+        cropPxH = Math.round(fullH_px * trimRatioLinear);
+      }
+
+      let shot = '引き（豆粒）';
+      if (heightPct >= 260) shot = '顔ドアップ';
+      else if (heightPct >= 140) shot = 'バストアップ';
+      else if (heightPct >= 100) shot = 'ウエストアップ';
+      else if (heightPct >= 75) shot = 'ニーショット';
+      else if (heightPct >= 45) shot = '全身';
+      else if (heightPct >= 25) shot = '全身（余裕あり）';
+
+      return { eqFocal, frameW, frameH, fovH, fovV, heightPct, activeMP, cropMP, cropPxW, cropPxH, needTrim, trimRatioLinear, shot, personH };
+    }
+
+    function drawSimulator(m) {
+      const c = el('simCanvas');
+      const ctx = c.getContext('2d');
+      const W = c.width, H = c.height;
+      ctx.fillStyle = '#07090d';
+      ctx.fillRect(0, 0, W, H);
+
+      const pad = 28;
+      const targetAspect = state.ori === 'H' ? 1.5 : 2 / 3;
+      let fw = W - pad * 2;
+      let fh = fw / targetAspect;
+      if (fh > H - pad * 2) {
+        fh = H - pad * 2;
+        fw = fh * targetAspect;
+      }
+      const fx = (W - fw) / 2;
+      const fy = (H - fh) / 2;
+
+      ctx.fillStyle = '#11151d';
+      ctx.fillRect(fx, fy, fw, fh);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(fx + (fw * i) / 3, fy);
+        ctx.lineTo(fx + (fw * i) / 3, fy + fh);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(fx, fy + (fh * i) / 3);
+        ctx.lineTo(fx + fw, fy + (fh * i) / 3);
+        ctx.stroke();
+      }
+
+      const pxPerMeter = fh / m.frameH;
+      const pH = m.personH * pxPerMeter;
+      const cx = fx + fw / 2;
+      const topY = m.heightPct > 110 ? fy + fh * 0.08 : fy + (fh - pH) / 2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(fx, fy, fw, fh);
+      ctx.clip();
+
+      const headR = pH * 0.068;
+      ctx.fillStyle = '#4f8cff';
+      ctx.beginPath();
+      ctx.arc(cx, topY + headR, headR, 0, Math.PI * 2);
+      ctx.fill();
+
+      const neckY = topY + headR * 2;
+      const shoulderY = topY + pH * 0.17;
+      const waistY = topY + pH * 0.45;
+      const kneeY = topY + pH * 0.73;
+      const footY = topY + pH;
+      const shoulderW = pH * 0.24;
+
+      ctx.fillStyle = 'rgba(79, 140, 255, 0.75)';
+      ctx.fillRect(cx - headR * 0.35, neckY, headR * 0.7, shoulderY - neckY);
+      ctx.beginPath();
+      ctx.roundRect(cx - shoulderW / 2, shoulderY, shoulderW, waistY - shoulderY, 6);
+      ctx.fill();
+
+      const legW = shoulderW * 0.36;
+      ctx.fillRect(cx - shoulderW * 0.42, waistY, legW, footY - waistY);
+      ctx.fillRect(cx + shoulderW * 0.42 - legW, waistY, legW, footY - waistY);
+
+      const drawGuide = (y, text, color) => {
+        ctx.strokeStyle = color;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(fx, y);
+        ctx.lineTo(fx + fw, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.font = '11px sans-serif';
+        ctx.fillText(text, fx + 6, y - 3);
+      };
+      drawGuide(topY + pH * BUST_RATIO, 'バストアップ下端(38%)', '#34d399');
+      if (pH > 90) {
+        drawGuide(waistY, 'ウエスト', 'rgba(255,255,255,0.45)');
+        drawGuide(kneeY, '膝', 'rgba(255,255,255,0.35)');
+      }
+
+      if (m.needTrim) {
+        const th = fh * m.trimRatioLinear;
+        const tw = fw * m.trimRatioLinear;
+        const tx = cx - tw / 2;
+        const ty = topY - th * 0.06;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(tx, ty, tw, th);
+        ctx.setLineDash([]);
+      }
+
+      ctx.restore();
+
+      ctx.strokeStyle = '#4f8cff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(fx, fy, fw, fh);
+
+      el('frameLabel').textContent = `${state.ori === 'H' ? '横3:2' : '縦2:3'} / ${state.sensor === 'APSC' ? 'APS-C' : 'フルサイズ'} / ${state.dist.toFixed(1)}m`;
+    }
+
+    function updateTable() {
+      const tbl = el('quickTable');
+      let html = '<thead><tr><th>焦点距離 \\ 距離</th>';
+      QUICK_DISTS.forEach(d => html += `<th>${d}m</th>`);
+      html += '</tr></thead><tbody>';
+
+      PRESET_FOCALS.forEach(f => {
+        html += `<tr><th>${f}mm</th>`;
+        QUICK_DISTS.forEach(d => {
+          const m = calcMetrics(f, d, state.sensor, state.ori, state.heightCm, state.baseMP);
+          const pctStr = m.heightPct >= 100 ? `${Math.round(m.heightPct)}%` : `${m.heightPct.toFixed(0)}%`;
+          const mpCls = m.cropMP >= 12 ? 'ok' : (m.cropMP >= 4 ? 'warn' : 'bad');
+          const mpStr = m.needTrim ? `${m.cropMP.toFixed(1)}MP` : '維持';
+          html += `<td class="clickable" data-f="${f}" data-d="${d}">${pctStr}<br><span class="${mpCls}" style="font-size:0.72rem;">${mpStr}</span></td>`;
+        });
+        html += '</tr>';
+      });
+      html += '</tbody>';
+      tbl.innerHTML = html;
+
+      tbl.querySelectorAll('td.clickable').forEach(td => {
+        td.onclick = () => {
+          state.focal = Number(td.dataset.f);
+          state.dist = Number(td.dataset.d);
+          el('focalRange').value = state.focal;
+          el('focalInput').value = state.focal;
+          el('distRange').value = state.dist;
+          el('distInput').value = state.dist;
+          updateAll();
+        };
+      });
+    }
+
+    function updateAll() {
+      buildFocalBtns();
+      const m = calcMetrics(state.focal, state.dist, state.sensor, state.ori, state.heightCm, state.baseMP);
+      drawSimulator(m);
+
+      el('mEqFocal').textContent = `${m.eqFocal.toFixed(0)} mm`;
+      el('mFov').textContent = `水平${m.fovH.toFixed(1)}° / 垂直${m.fovV.toFixed(1)}°`;
+      el('mArea').textContent = `${m.frameH.toFixed(2)} × ${m.frameW.toFixed(2)} m`;
+      el('mHeightPct').textContent = `人物の縦占有率: ${m.heightPct.toFixed(1)}%`;
+      el('mShot').textContent = m.shot;
+
+      const mpEl = el('mCropMP');
+      if (!m.needTrim) {
+        mpEl.textContent = `不要 (${m.activeMP.toFixed(1)}MP維持)`;
+        mpEl.className = 'v ok';
+        el('mCropDetail').textContent = `${m.cropPxW} × ${m.cropPxH} px`;
+      } else {
+        mpEl.textContent = `${m.cropMP.toFixed(1)} MP`;
+        mpEl.className = 'v ' + (m.cropMP >= 12 ? 'ok' : (m.cropMP >= 4 ? 'warn' : 'bad'));
+        el('mCropDetail').textContent = `${m.cropPxW} × ${m.cropPxH} px (元:${m.activeMP.toFixed(1)}MP)`;
+      }
+
+      updateTable();
+    }
+
+    el('focalRange').oninput = (e) => { state.focal = Number(e.target.value); el('focalInput').value = state.focal; updateAll(); };
+    el('focalInput').onchange = (e) => { state.focal = Math.max(16, Math.min(1200, Number(e.target.value) || 150)); el('focalRange').value = state.focal; updateAll(); };
+    el('distRange').oninput = (e) => { state.dist = Number(e.target.value); el('distInput').value = state.dist; updateAll(); };
+    el('distInput').onchange = (e) => { state.dist = Math.max(1, Math.min(150, Number(e.target.value) || 15)); el('distRange').value = state.dist; updateAll(); };
+    el('heightInput').onchange = (e) => { state.heightCm = Math.max(120, Math.min(220, Number(e.target.value) || 160)); updateAll(); };
+    el('mpInput').onchange = (e) => { state.baseMP = Math.max(10, Math.min(150, Number(e.target.value) || 66.8)); updateAll(); };
+
+    el('sensorFF').onclick = () => { state.sensor = 'FF'; el('sensorFF').classList.add('active'); el('sensorAPSC').classList.remove('active'); updateAll(); };
+    el('sensorAPSC').onclick = () => { state.sensor = 'APSC'; el('sensorAPSC').classList.add('active'); el('sensorFF').classList.remove('active'); updateAll(); };
+    el('oriH').onclick = () => { state.ori = 'H'; el('oriH').classList.add('active'); el('oriV').classList.remove('active'); updateAll(); };
+    el('oriV').onclick = () => { state.ori = 'V'; el('oriV').classList.add('active'); el('oriH').classList.remove('active'); updateAll(); };
+
+    const mapCanvas = el('mapCanvas');
+    const mapCtx = mapCanvas.getContext('2d');
+    let mapImg = null;
+    let pts = [];
+
+    function drawMap() {
+      mapCtx.fillStyle = '#07090d';
+      mapCtx.fillRect(0, 0, mapCanvas.width, mapCanvas.height);
+      if (!mapImg) {
+        mapCtx.fillStyle = '#6b7280';
+        mapCtx.font = '14px sans-serif';
+        mapCtx.textAlign = 'center';
+        mapCtx.fillText('ここに座席表・会場写真を読み込みます', mapCanvas.width / 2, mapCanvas.height / 2);
+        return;
+      }
+      const scale = Math.min(mapCanvas.width / mapImg.width, mapCanvas.height / mapImg.height);
+      const dw = mapImg.width * scale;
+      const dh = mapImg.height * scale;
+      const ox = (mapCanvas.width - dw) / 2;
+      const oy = (mapCanvas.height - dh) / 2;
+      mapCtx.drawImage(mapImg, ox, oy, dw, dh);
+
+      const drawPt = (p, color, label) => {
+        mapCtx.fillStyle = color;
+        mapCtx.beginPath();
+        mapCtx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        mapCtx.fill();
+        mapCtx.font = '12px sans-serif';
+        mapCtx.textAlign = 'left';
+        mapCtx.fillText(label, p.x + 8, p.y + 4);
+      };
+      if (pts.length >= 2) {
+        mapCtx.strokeStyle = '#fbbf24';
+        mapCtx.lineWidth = 2;
+        mapCtx.beginPath();
+        mapCtx.moveTo(pts[0].x, pts[0].y);
+        mapCtx.lineTo(pts[1].x, pts[1].y);
+        mapCtx.stroke();
+      }
+      if (pts.length >= 4) {
+        mapCtx.strokeStyle = '#34d399';
+        mapCtx.lineWidth = 2;
+        mapCtx.beginPath();
+        mapCtx.moveTo(pts[2].x, pts[2].y);
+        mapCtx.lineTo(pts[3].x, pts[3].y);
+        mapCtx.stroke();
+      }
+      pts.forEach((p, i) => {
+        if (i < 2) drawPt(p, '#fbbf24', `基準${i + 1}`);
+        else drawPt(p, '#34d399', i === 2 ? '自席' : 'ステージ');
+      });
+    }
+
+    function updateMapStatus() {
+      const stepEl = el('mapStep');
+      const distEl = el('mapDist');
+      if (!mapImg) {
+        stepEl.textContent = '画像未選択';
+        distEl.textContent = '-';
+        return;
+      }
+      if (pts.length < 2) {
+        stepEl.textContent = `基準長の${pts.length + 1}点目をタップ`;
+        distEl.textContent = '-';
+      } else if (pts.length < 4) {
+        stepEl.textContent = pts.length === 2 ? '自席をタップ' : 'ステージをタップ';
+        distEl.textContent = '-';
+      } else {
+        const refPx = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const measPx = Math.hypot(pts[3].x - pts[2].x, pts[3].y - pts[2].y);
+        const refM = Number(el('refMeters').value) || 10;
+        if (refPx > 0) {
+          const d = (measPx / refPx) * refM;
+          stepEl.textContent = '計測完了（自動反映済）';
+          distEl.textContent = `${d.toFixed(1)} m`;
+          state.dist = Math.max(1, Math.min(150, Number(d.toFixed(1))));
+          el('distInput').value = state.dist;
+          el('distRange').value = Math.min(80, state.dist);
+          updateAll();
+        }
+      }
+    }
+
+    el('mapFile').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          mapImg = img;
+          pts = [];
+          drawMap();
+          updateMapStatus();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    mapCanvas.onclick = (e) => {
+      if (!mapImg) return;
+      const rect = mapCanvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (mapCanvas.width / rect.width);
+      const y = (e.clientY - rect.top) * (mapCanvas.height / rect.height);
+      if (pts.length >= 4) pts = [];
+      pts.push({ x, y });
+      drawMap();
+      updateMapStatus();
+    };
+
+    el('refMeters').onchange = () => { if (pts.length >= 4) updateMapStatus(); };
+    el('resetMapBtn').onclick = () => { pts = []; drawMap(); updateMapStatus(); };
+
+    drawMap();
+    updateAll();
+  </script>
+</body>
+</html>
